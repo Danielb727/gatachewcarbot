@@ -1,0 +1,8 @@
+{
+  "name": "Car Ekub Bot Studio",
+  "description": "Operations console, ticket verification workflow, and interactive Telegram simulator for the Getachew Fikadu Car Ekub bot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
