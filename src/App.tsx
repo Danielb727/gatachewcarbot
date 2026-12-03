@@ -418,6 +418,7 @@ export default function App() {
                 <BroadcastsView
                   token={token}
                   users={overview.users}
+                  lotteries={overview.lotteries}
                   broadcasts={overview.broadcasts}
                   onSent={() => loadOverview(token)}
                 />

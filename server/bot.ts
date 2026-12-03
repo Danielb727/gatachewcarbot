@@ -13,6 +13,7 @@ import {
 let activeBot: Bot | null = null;
 let botUsernameCache = 'GetachewFikaduCarBot';
 let cachedCarStickerFileId: string | null = null;
+const cachedBroadcastPhotoIds = new Map<string, string>();
 const CAR_STICKER_PATH = path.resolve(process.cwd(), 'server', 'assets', 'car_sticker.webp');
 
 function toGrammyReplyMarkup(options?: BotReplyOptions) {
@@ -145,6 +146,78 @@ export function getLiveBotTransport(): BotTransport {
           await new Promise((r) => setTimeout(r, waitMs));
           try {
             await dispatchSticker(true);
+            return { ok: true };
+          } catch {
+            return { ok: false };
+          }
+        }
+        if (errorObj?.error_code === 403) {
+          return { ok: false, blocked: true };
+        }
+        return { ok: false };
+      }
+    },
+
+    async sendPhoto(chatId, photoPath, caption, options) {
+      if (!activeBot) {
+        return { ok: true };
+      }
+      const cachedId = cachedBroadcastPhotoIds.get(photoPath);
+      if (!cachedId && !fs.existsSync(photoPath)) {
+        return { ok: false };
+      }
+      const replyMarkup = toGrammyReplyMarkup(options);
+
+      const dispatchPhoto = async (useCached: boolean, useMarkdown: boolean) => {
+        const currentCached = useCached ? cachedBroadcastPhotoIds.get(photoPath) : undefined;
+        const source = currentCached || new InputFile(photoPath);
+        const sent = await activeBot!.api.sendPhoto(chatId, source, {
+          ...(caption ? { caption } : {}),
+          ...(caption && useMarkdown ? { parse_mode: 'Markdown' as const } : {}),
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        });
+        const bestPhoto = sent.photo?.[sent.photo.length - 1];
+        if (bestPhoto?.file_id) {
+          cachedBroadcastPhotoIds.set(photoPath, bestPhoto.file_id);
+        }
+      };
+
+      try {
+        await dispatchPhoto(true, true);
+        return { ok: true };
+      } catch (err: unknown) {
+        const errorObj = err as { error_code?: number; description?: string; parameters?: { retry_after?: number } };
+        if (errorObj?.error_code === 400) {
+          const desc = (errorObj.description || '').toLowerCase();
+          if (desc.includes('parse') || desc.includes('entities') || desc.includes('can\'t find end')) {
+            try {
+              await dispatchPhoto(true, false);
+              return { ok: true };
+            } catch {
+              return { ok: false };
+            }
+          }
+          if (cachedBroadcastPhotoIds.has(photoPath) && fs.existsSync(photoPath)) {
+            cachedBroadcastPhotoIds.delete(photoPath);
+            try {
+              await dispatchPhoto(false, true);
+              return { ok: true };
+            } catch {
+              try {
+                await dispatchPhoto(false, false);
+                return { ok: true };
+              } catch {
+                return { ok: false };
+              }
+            }
+          }
+          return { ok: false };
+        }
+        if (errorObj?.error_code === 429 && errorObj.parameters?.retry_after) {
+          const waitMs = (errorObj.parameters.retry_after + 1) * 1000;
+          await new Promise((r) => setTimeout(r, waitMs));
+          try {
+            await dispatchPhoto(true, true);
             return { ok: true };
           } catch {
             return { ok: false };

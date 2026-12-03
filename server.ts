@@ -45,6 +45,11 @@ if (!fs.existsSync(LOTTERY_UPLOAD_DIR)) {
   fs.mkdirSync(LOTTERY_UPLOAD_DIR, { recursive: true });
 }
 
+const BROADCAST_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'broadcasts');
+if (!fs.existsSync(BROADCAST_UPLOAD_DIR)) {
+  fs.mkdirSync(BROADCAST_UPLOAD_DIR, { recursive: true });
+}
+
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_LOTTERY_EXTENSIONS = new Set([
@@ -104,6 +109,45 @@ const handleLotteryImageUpload: express.RequestHandler = (req, res, next) => {
       res.status(400).json({
         success: false,
         message: (err as Error).message || 'Invalid car image file.',
+      });
+      return;
+    }
+    next();
+  });
+};
+
+const broadcastUpload = multer({
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const mimeOk = file.mimetype.startsWith('image/');
+    if (!mimeOk || (ext && !ALLOWED_LOTTERY_EXTENSIONS.has(ext))) {
+      cb(new Error('Please choose a valid announcement image from your phone gallery (up to 10MB).'));
+      return;
+    }
+    cb(null, true);
+  },
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, BROADCAST_UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      const rawExt = path.extname(file.originalname).toLowerCase();
+      const ext = ALLOWED_LOTTERY_EXTENSIONS.has(rawExt) ? rawExt : '.jpg';
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
+});
+
+const handleBroadcastImageUpload: express.RequestHandler = (req, res, next) => {
+  const contentType = req.headers['content-type'] || '';
+  if (!contentType.includes('multipart/form-data')) {
+    next();
+    return;
+  }
+  broadcastUpload.single('image')(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({
+        success: false,
+        message: (err as Error).message || 'Invalid broadcast image file.',
       });
       return;
     }
@@ -570,6 +614,16 @@ app.get('/api/lottery-images/:filename', (req, res) => {
   res.sendFile(resolved);
 });
 
+app.get('/api/broadcast-images/:filename', (req, res) => {
+  const filename = path.basename(String(req.params.filename || ''));
+  const resolved = path.resolve(BROADCAST_UPLOAD_DIR, filename);
+  if (!resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ success: false, message: 'Broadcast image not found.' });
+    return;
+  }
+  res.sendFile(resolved);
+});
+
 app.post('/api/lotteries', requireAdmin, handleLotteryImageUpload, async (req, res) => {
   const title = asNonEmptyString(req.body?.title);
   const carModel = asNonEmptyString(req.body?.carModel);
@@ -780,12 +834,72 @@ app.patch('/api/admin/tickets/:orderId/reject', requireAdmin, async (req, res) =
   res.json({ success: true, ticket: result.ticket, notified });
 });
 
-app.post('/api/admin/broadcast', requireAdmin, async (req, res) => {
+function resolveLocalImagePath(imageUrl: string): string | undefined {
+  const clean = imageUrl.trim();
+  if (clean.startsWith('/api/lottery-images/')) {
+    const filename = path.basename(clean);
+    const resolved = path.resolve(LOTTERY_UPLOAD_DIR, filename);
+    if (resolved.startsWith(LOTTERY_UPLOAD_DIR + path.sep) && fs.existsSync(resolved)) {
+      return resolved;
+    }
+  }
+  if (clean.startsWith('/api/broadcast-images/')) {
+    const filename = path.basename(clean);
+    const resolved = path.resolve(BROADCAST_UPLOAD_DIR, filename);
+    if (resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep) && fs.existsSync(resolved)) {
+      return resolved;
+    }
+  }
+  if (clean.startsWith('/src/assets/')) {
+    const rel = clean.replace(/^\/+/, '');
+    const direct = path.resolve(process.cwd(), rel);
+    if (fs.existsSync(direct)) return direct;
+    const distAsset = path.resolve(process.cwd(), 'dist', rel);
+    if (fs.existsSync(distAsset)) return distAsset;
+  }
+  return undefined;
+}
+
+app.post('/api/admin/broadcast', requireAdmin, handleBroadcastImageUpload, async (req, res) => {
   const message = asNonEmptyString(req.body?.message);
   if (!message) {
     res.status(400).json({ success: false, message: 'Message content is required.' });
     return;
   }
+
+  const rawMode = req.body?.imageMode;
+  const imageMode = rawMode === 'lottery' ? 'lottery' : 'gallery';
+
+  let imagePath: string | undefined = req.file ? req.file.path : undefined;
+  let imageUrl: string | null = req.file ? `/api/broadcast-images/${req.file.filename}` : null;
+
+  if (imageMode === 'gallery' && !imagePath) {
+    res.status(400).json({
+      success: false,
+      message: 'Please select an announcement photo from your phone gallery.',
+    });
+    return;
+  }
+
+  if (imageMode === 'lottery') {
+    const lotteryId = asNonEmptyString(req.body?.lotteryId);
+    const lottery = lotteryId ? await store.getLottery(lotteryId) : null;
+    if (!lottery) {
+      res.status(400).json({ success: false, message: 'Please select a car lottery.' });
+      return;
+    }
+    const resolved = lottery.imageUrl ? resolveLocalImagePath(lottery.imageUrl) : undefined;
+    if (!resolved) {
+      res.status(400).json({
+        success: false,
+        message: 'That car photo file is not on disk yet. Please upload it from your phone gallery.',
+      });
+      return;
+    }
+    imagePath = resolved;
+    imageUrl = lottery.imageUrl;
+  }
+
   const rawFilter = req.body?.languageFilter;
   const languageFilter: 'all' | LanguageCode =
     rawFilter === 'or' || rawFilter === 'am' || rawFilter === 'en' ? rawFilter : 'all';
@@ -795,6 +909,8 @@ app.post('/api/admin/broadcast', requireAdmin, async (req, res) => {
     languageFilter,
     sentBy: 'Web Operations Console',
     miniAppUrl: getBotConfigStatus().miniAppUrl,
+    imagePath,
+    imageUrl,
   });
 
   res.json({ success: true, log });

@@ -64,6 +64,7 @@ export interface BroadcastLog {
   id: string;
   message: string;
   languageFilter: 'all' | LanguageCode;
+  imageUrl?: string | null;
   totalTargets: number;
   delivered: number;
   failed: number;

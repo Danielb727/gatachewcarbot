@@ -24,6 +24,12 @@ export interface BotTransport {
   sendCarSticker?: (
     chatId: string,
   ) => Promise<{ ok: boolean; blocked?: boolean }>;
+  sendPhoto?: (
+    chatId: string,
+    photoPath: string,
+    caption?: string,
+    options?: BotReplyOptions,
+  ) => Promise<{ ok: boolean; blocked?: boolean }>;
 }
 
 export interface BotActorContext {
@@ -128,6 +134,8 @@ export async function sendRateLimitedBroadcast(
     languageFilter: 'all' | LanguageCode;
     sentBy: string;
     miniAppUrl?: string;
+    imagePath?: string;
+    imageUrl?: string | null;
   },
 ) {
   const allUsers = await store.listUsers();
@@ -148,6 +156,48 @@ export async function sendRateLimitedBroadcast(
     const batch = targets.slice(i, i + CHUNK_SIZE);
     await Promise.all(
       batch.map(async (user) => {
+        const appUrl = buildUserMiniAppUrl(resolvedMiniAppUrl, user);
+        const replyMarkup: BotReplyOptions = {
+          inlineKeyboard: [[{ text: '🚗 Open App', webAppUrl: appUrl }]],
+        };
+
+        if (params.imagePath && transport.sendPhoto) {
+          if (params.message.length <= 1024) {
+            const photoRes = await transport.sendPhoto(
+              user.telegramId,
+              params.imagePath,
+              params.message,
+              replyMarkup,
+            );
+            if (photoRes.ok) {
+              delivered += 1;
+            } else if (photoRes.blocked) {
+              blocked += 1;
+              await store.upsertUser(user.telegramId, { isBlocked: true });
+            } else {
+              failed += 1;
+            }
+            return;
+          }
+
+          const photoRes = await transport.sendPhoto(user.telegramId, params.imagePath);
+          if (photoRes.blocked) {
+            blocked += 1;
+            await store.upsertUser(user.telegramId, { isBlocked: true });
+            return;
+          }
+          const textRes = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
+          if (textRes.ok) {
+            delivered += 1;
+          } else if (textRes.blocked) {
+            blocked += 1;
+            await store.upsertUser(user.telegramId, { isBlocked: true });
+          } else {
+            failed += 1;
+          }
+          return;
+        }
+
         if (transport.sendCarSticker) {
           const stickerRes = await transport.sendCarSticker(user.telegramId);
           if (stickerRes.blocked) {
@@ -157,10 +207,7 @@ export async function sendRateLimitedBroadcast(
           }
         }
 
-        const appUrl = buildUserMiniAppUrl(resolvedMiniAppUrl, user);
-        const res = await transport.sendMessage(user.telegramId, params.message, {
-          inlineKeyboard: [[{ text: '🚗 Open App', webAppUrl: appUrl }]],
-        });
+        const res = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
         if (res.ok) {
           delivered += 1;
         } else if (res.blocked) {
@@ -179,6 +226,7 @@ export async function sendRateLimitedBroadcast(
   const log = await store.addBroadcast({
     message: params.message,
     languageFilter: params.languageFilter,
+    imageUrl: params.imageUrl ?? null,
     totalTargets: targets.length,
     delivered,
     failed,

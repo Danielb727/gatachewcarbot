@@ -291,15 +291,16 @@ export async function deleteLottery(token: string, id: string): Promise<void> {
 
 export async function sendBroadcast(
   token: string,
-  payload: { message: string; languageFilter: 'all' | LanguageCode },
+  payload: FormData | { message: string; languageFilter: 'all' | LanguageCode },
 ) {
+  const isFormData = payload instanceof FormData;
   const res = await apiFetch('/api/admin/broadcast', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload),
+    body: isFormData ? payload : JSON.stringify(payload),
   });
   return parseJson<{ log: OverviewResponse['broadcasts'][number] }>(res);
 }
