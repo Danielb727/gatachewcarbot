@@ -54,15 +54,19 @@ export function CountdownTimer({ endDate, copy, compact, showFlame }: CountdownT
                 compact ? 'py-2.5 px-1' : 'py-2.5 px-2'
               }`}
             >
-              <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-[#F5B71A] leading-none">
+              <span
+                className={`${
+                  compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
+                } font-extrabold font-sans tabular-nums tracking-tight text-amber-600 dark:text-[#F5B71A] leading-none`}
+              >
                 {b.val}
               </span>
-              <span className="mt-1 text-[9px] font-semibold tracking-wider text-slate-500 dark:text-[#8E9E96]">
+              <span className="mt-1 text-[9px] font-bold tracking-wider text-slate-500 dark:text-[#8E9E96]">
                 {b.label}
               </span>
             </div>
             {idx < blocks.length - 1 && (
-              <span className="text-base font-bold text-amber-500 dark:text-[#F5B71A] select-none">
+              <span className="text-lg font-extrabold text-amber-500 dark:text-[#F5B71A] select-none">
                 :
               </span>
             )}
