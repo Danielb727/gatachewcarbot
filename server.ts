@@ -33,7 +33,7 @@ import { store } from './server/store.ts';
 import type { LanguageCode } from './server/types.ts';
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'receipts');
 if (!fs.existsSync(UPLOAD_DIR)) {
@@ -64,7 +64,7 @@ const ALLOWED_LOTTERY_EXTENSIONS = new Set([
 ]);
 
 const upload = multer({
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024, fieldSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_MIMES.has(file.mimetype)) {

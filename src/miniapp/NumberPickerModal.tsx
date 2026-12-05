@@ -16,7 +16,6 @@ interface NumberPickerModalProps {
 const COLS = 7;
 const ROW_HEIGHT = 48; // 42px button + 6px vertical gap
 const OVERSCAN_ROWS = 6;
-const MAX_SELECTABLE_CAP = 100;
 
 function formatTicketNum(n: number, totalNumbers: number): string {
   const digits = totalNumbers >= 1000 ? 4 : 3;
@@ -37,15 +36,16 @@ export function NumberPickerModal({
   const pendingSet = useMemo(() => new Set(pendingNumbers), [pendingNumbers]);
 
   const maxAvailable = Math.max(0, totalNumbers - takenSet.size - pendingSet.size);
-  const maxSelectable = Math.min(maxAvailable, MAX_SELECTABLE_CAP);
+  const maxSelectable = maxAvailable;
 
   const [initialState] = useState<number[]>(() => {
     return initialSelected
       .filter((n) => n >= 1 && n <= totalNumbers && !takenSet.has(n) && !pendingSet.has(n))
-      .slice(0, Math.max(1, maxSelectable));
+      .slice(0, maxSelectable);
   });
 
   const [draft, setDraft] = useState<number[]>(initialState);
+  const draftSet = useMemo(() => new Set(draft), [draft]);
   const [highlightedNum, setHighlightedNum] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -104,7 +104,7 @@ export function NumberPickerModal({
 
   function handleToggle(num: number) {
     if (takenSet.has(num) || pendingSet.has(num)) return;
-    if (draft.includes(num)) {
+    if (draftSet.has(num)) {
       setDraft(draft.filter((x) => x !== num));
       return;
     }
@@ -117,35 +117,26 @@ export function NumberPickerModal({
   }
 
   function handleShuffle() {
-    const picked = new Set<number>();
-    let attempts = 0;
     const target = Math.min(maxSelectable, Math.max(1, draft.length || quantity));
-
-    if (totalNumbers <= 5000) {
-      const free: number[] = [];
-      for (let n = 1; n <= totalNumbers; n++) {
-        if (!takenSet.has(n) && !pendingSet.has(n)) free.push(n);
-      }
-      while (picked.size < target && free.length > 0) {
-        const idx = Math.floor(Math.random() * free.length);
-        picked.add(free.splice(idx, 1)[0]);
-      }
-    } else {
-      while (picked.size < target && attempts < target * 40 + 500) {
-        attempts++;
-        const candidate = 1 + Math.floor(Math.random() * totalNumbers);
-        if (!takenSet.has(candidate) && !pendingSet.has(candidate) && !picked.has(candidate)) {
-          picked.add(candidate);
-        }
-      }
-      if (picked.size < target) {
-        for (let n = 1; n <= totalNumbers && picked.size < target; n++) {
-          if (!takenSet.has(n) && !pendingSet.has(n)) picked.add(n);
-        }
-      }
+    if (target <= 0) {
+      setDraft([]);
+      return;
     }
 
-    const sorted = Array.from(picked).sort((a, b) => a - b);
+    const free: number[] = [];
+    for (let n = 1; n <= totalNumbers; n++) {
+      if (!takenSet.has(n) && !pendingSet.has(n)) free.push(n);
+    }
+
+    const count = Math.min(target, free.length);
+    for (let i = 0; i < count; i++) {
+      const j = i + Math.floor(Math.random() * (free.length - i));
+      const tmp = free[i];
+      free[i] = free[j];
+      free[j] = tmp;
+    }
+
+    const sorted = free.slice(0, count).sort((a, b) => a - b);
     setDraft(sorted);
     if (sorted.length > 0) {
       setHighlightedNum(sorted[0]);
@@ -250,7 +241,7 @@ export function NumberPickerModal({
 
                       const isSold = takenSet.has(num);
                       const isPending = !isSold && pendingSet.has(num);
-                      const isPicked = !isSold && !isPending && draft.includes(num);
+                      const isPicked = !isSold && !isPending && draftSet.has(num);
                       const isJumped = highlightedNum === num;
 
                       let cellClass =

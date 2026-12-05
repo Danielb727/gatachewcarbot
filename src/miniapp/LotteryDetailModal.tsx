@@ -47,38 +47,22 @@ const DEFAULT_BANK_ACCOUNTS: PaymentAccount[] = [
   { id: 'boa', bank: 'BOA', holder: 'Getachew Fikadu Jirata', acct: '269980524', enabled: true },
 ];
 
+const MAX_PREVIEW_CHIPS = 60;
+
 function pickRandomFree(lot: LotteryRecord, count: number): number[] {
   const blocked = new Set([...(lot.takenNumbers || []), ...(lot.pendingNumbers || [])]);
-  const maxAvail = Math.max(0, lot.totalNumbers - blocked.size);
-  const target = Math.min(count, maxAvail);
-  const picked = new Set<number>();
-
-  if (lot.totalNumbers <= 5000) {
-    const free: number[] = [];
-    for (let n = 1; n <= lot.totalNumbers; n++) {
-      if (!blocked.has(n)) free.push(n);
-    }
-    while (picked.size < target && free.length > 0) {
-      const idx = Math.floor(Math.random() * free.length);
-      picked.add(free.splice(idx, 1)[0]);
-    }
-  } else {
-    let attempts = 0;
-    while (picked.size < target && attempts < target * 40 + 500) {
-      attempts++;
-      const candidate = 1 + Math.floor(Math.random() * lot.totalNumbers);
-      if (!blocked.has(candidate) && !picked.has(candidate)) {
-        picked.add(candidate);
-      }
-    }
-    if (picked.size < target) {
-      for (let n = 1; n <= lot.totalNumbers && picked.size < target; n++) {
-        if (!blocked.has(n)) picked.add(n);
-      }
-    }
+  const free: number[] = [];
+  for (let n = 1; n <= lot.totalNumbers; n++) {
+    if (!blocked.has(n)) free.push(n);
   }
-
-  return Array.from(picked).sort((a, b) => a - b);
+  const target = Math.min(Math.max(0, count), free.length);
+  for (let i = 0; i < target; i++) {
+    const j = i + Math.floor(Math.random() * (free.length - i));
+    const tmp = free[i];
+    free[i] = free[j];
+    free[j] = tmp;
+  }
+  return free.slice(0, target).sort((a, b) => a - b);
 }
 
 export function LotteryDetailModal({
@@ -179,9 +163,9 @@ export function LotteryDetailModal({
       ? Math.min(100, Math.round((lottery.soldTickets / lottery.totalNumbers) * 100))
       : 0;
 
-  function handleQtyChange(delta: number) {
-    const cap = Math.max(1, Math.min(availableToPick || 1, 100));
-    const next = Math.max(1, Math.min(cap, quantity + delta));
+  function applyQuantity(desired: number) {
+    const cap = Math.max(1, availableToPick || 1);
+    const next = Math.max(1, Math.min(cap, Math.floor(desired) || 1));
     setQuantity(next);
     if (selectedNumbers.length === 0) return;
     if (mode === 'quick') {
@@ -200,6 +184,10 @@ export function LotteryDetailModal({
       }
       setSelectedNumbers([...selectedNumbers, ...extra].sort((a, b) => a - b));
     }
+  }
+
+  function handleQtyChange(delta: number) {
+    applyQuantity(quantity + delta);
   }
 
   function handleQuickPick() {
@@ -393,9 +381,21 @@ export function LotteryDetailModal({
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-                <span className="w-6 text-center text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {quantity}
-                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={Math.max(1, availableToPick || 1)}
+                  value={quantity}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      applyQuantity(parsed);
+                    }
+                  }}
+                  aria-label="Ticket quantity"
+                  className="w-16 text-center text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white bg-transparent border border-transparent focus:border-[#F5B71A] rounded-lg py-0.5 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
                 <button
                   type="button"
                   onClick={() => handleQtyChange(1)}
@@ -409,11 +409,11 @@ export function LotteryDetailModal({
 
             {/* Selected Numbers Row with Gold Chips (appears after Quick Pick or Number Picker confirm) */}
             {selectedNumbers.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 max-h-40 overflow-y-auto">
                 <span className="text-xs font-medium text-slate-500 dark:text-[#9CA3AF]">
                   {copy.selectedNumbersLabel}
                 </span>
-                {selectedNumbers.map((num) => (
+                {selectedNumbers.slice(0, MAX_PREVIEW_CHIPS).map((num) => (
                   <span
                     key={num}
                     className="px-3 py-1 rounded-lg bg-[#F5B71A] text-[#090909] text-xs font-bold font-mono tabular-nums"
@@ -421,6 +421,11 @@ export function LotteryDetailModal({
                     {num}
                   </span>
                 ))}
+                {selectedNumbers.length > MAX_PREVIEW_CHIPS && (
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 dark:bg-[#2B220B] border border-amber-500/40 text-amber-700 dark:text-[#F5B71A] text-xs font-semibold font-mono tabular-nums">
+                    +{(selectedNumbers.length - MAX_PREVIEW_CHIPS).toLocaleString()} more
+                  </span>
+                )}
               </div>
             )}
 
@@ -430,7 +435,7 @@ export function LotteryDetailModal({
               onClick={handleOpenNumberPicker}
               className="w-full p-3.5 rounded-2xl border border-amber-500/60 dark:border-[#8A6719] bg-amber-50/70 dark:bg-[#221A08] hover:bg-amber-100/80 dark:hover:bg-[#2B210B] flex items-center justify-center gap-3 transition-colors cursor-pointer shadow-[0_0_24px_rgba(245,183,26,0.16)]"
             >
-              <span className="w-7 h-7 rounded-full bg-slate-900 dark:bg-[#090909] text-[#F5B71A] text-xs font-bold font-mono flex items-center justify-center shrink-0">
+              <span className="min-w-7 h-7 px-1.5 rounded-full bg-slate-900 dark:bg-[#090909] text-[#F5B71A] text-xs font-bold font-mono flex items-center justify-center shrink-0 tabular-nums">
                 {selectedNumbers.length > 0 ? selectedNumbers.length : quantity}
               </span>
               <span className="text-sm font-semibold text-amber-700 dark:text-[#F5B71A]">
@@ -456,7 +461,7 @@ export function LotteryDetailModal({
                   onClick={handleOpenPurchase}
                   className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#10B981] hover:bg-[#14C98C] text-[#090909] text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 transition-colors cursor-pointer shadow-[0_6px_20px_-4px_rgba(16,185,129,0.35)]"
                 >
-                  <span className="w-6 h-6 rounded-full bg-[#090909] text-[#10B981] text-xs font-mono font-bold flex items-center justify-center shrink-0">
+                  <span className="min-w-6 h-6 px-1.5 rounded-full bg-[#090909] text-[#10B981] text-xs font-mono font-bold flex items-center justify-center shrink-0 tabular-nums">
                     {selectedNumbers.length}
                   </span>
                   <span>{copy.buyTicket}</span>
@@ -558,8 +563,8 @@ export function LotteryDetailModal({
                     <div className="text-xl font-bold text-amber-600 dark:text-[#F5B71A] font-mono tabular-nums">
                       {totalPrice.toLocaleString()} {copy.birr}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedNumbers.map((num) => (
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                      {selectedNumbers.slice(0, MAX_PREVIEW_CHIPS).map((num) => (
                         <span
                           key={num}
                           className="px-2.5 py-0.5 rounded-md bg-amber-500/15 dark:bg-[#2B220B] border border-amber-500/30 dark:border-[#523F14] text-amber-700 dark:text-[#F5B71A] text-xs font-mono font-semibold tabular-nums"
@@ -567,6 +572,11 @@ export function LotteryDetailModal({
                           #{num}
                         </span>
                       ))}
+                      {selectedNumbers.length > MAX_PREVIEW_CHIPS && (
+                        <span className="px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-[#F5B71A] text-xs font-mono font-semibold tabular-nums">
+                          +{(selectedNumbers.length - MAX_PREVIEW_CHIPS).toLocaleString()} more
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -751,10 +761,17 @@ export function LotteryDetailModal({
                         {lottery.title}
                       </span>
                     </div>
-                    <div className="flex justify-between text-slate-500 dark:text-[#9CA3AF]">
-                      <span>Numbers</span>
-                      <span className="font-mono font-semibold text-amber-600 dark:text-[#F5B71A]">
-                        {selectedNumbers.map((n) => `#${n}`).join(', ')}
+                    <div className="flex justify-between gap-3 text-slate-500 dark:text-[#9CA3AF]">
+                      <span className="shrink-0">Numbers ({selectedNumbers.length.toLocaleString()})</span>
+                      <span className="font-mono font-semibold text-amber-600 dark:text-[#F5B71A] text-right">
+                        {selectedNumbers.length <= MAX_PREVIEW_CHIPS
+                          ? selectedNumbers.map((n) => `#${n}`).join(', ')
+                          : `${selectedNumbers
+                              .slice(0, MAX_PREVIEW_CHIPS)
+                              .map((n) => `#${n}`)
+                              .join(', ')} (+${(
+                              selectedNumbers.length - MAX_PREVIEW_CHIPS
+                            ).toLocaleString()} more)`}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-500 dark:text-[#9CA3AF]">

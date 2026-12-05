@@ -143,7 +143,11 @@ export const I18N = {
   },
 
   formatTicketLine: (t: TicketRecord, lang: LanguageCode) => {
-    const nums = t.selectedNumbers.map((n) => `#${n}`).join(', ');
+    const shown = t.selectedNumbers.slice(0, 60).map((n) => `#${n}`).join(', ');
+    const nums =
+      t.selectedNumbers.length > 60
+        ? `${shown} (+${(t.selectedNumbers.length - 60).toLocaleString()} more, ${t.selectedNumbers.length.toLocaleString()} total)`
+        : shown;
     const statusMap: Record<TicketRecord['status'], Record<LanguageCode, string>> = {
       'PENDING REVIEW': {
         or: '⏳ Mirkaneessaa eegaa jira',
@@ -211,15 +215,39 @@ export const I18N = {
   },
 
   ticketApprovedDm: {
-    or: (t: TicketRecord) =>
-      `Ajajni keessan mirkanaa’eera ✅\n\n` +
-      `Order #${t.orderId} mirkanaa’eera. Lakkoofsa keessan: ${t.selectedNumbers.map((n) => `#${n}`).join(', ')}. Carraa gaarii!`,
-    am: (t: TicketRecord) =>
-      `ትዕዛዝዎ ተረጋግጧል ✅\n\n` +
-      `ትዕዛዝ #${t.orderId} ተረጋግጧል። ቁጥሮችዎ: ${t.selectedNumbers.map((n) => `#${n}`).join(', ')}። መልካም እድል!`,
-    en: (t: TicketRecord) =>
-      `Your order is confirmed ✅\n\n` +
-      `Order #${t.orderId} is confirmed. Your numbers: ${t.selectedNumbers.map((n) => `#${n}`).join(', ')}. Good luck!`,
+    or: (t: TicketRecord) => {
+      const shown = t.selectedNumbers.slice(0, 120).map((n) => `#${n}`).join(', ');
+      const nums =
+        t.selectedNumbers.length > 120
+          ? `${shown} (+${(t.selectedNumbers.length - 120).toLocaleString()} biroo, waliigala ${t.selectedNumbers.length.toLocaleString()})`
+          : shown;
+      return (
+        `Ajajni keessan mirkanaa’eera ✅\n\n` +
+        `Order #${t.orderId} mirkanaa’eera. Lakkoofsa keessan: ${nums}. Carraa gaarii!`
+      );
+    },
+    am: (t: TicketRecord) => {
+      const shown = t.selectedNumbers.slice(0, 120).map((n) => `#${n}`).join(', ');
+      const nums =
+        t.selectedNumbers.length > 120
+          ? `${shown} (+${(t.selectedNumbers.length - 120).toLocaleString()} ሌሎች፣ በድምሩ ${t.selectedNumbers.length.toLocaleString()})`
+          : shown;
+      return (
+        `ትዕዛዝዎ ተረጋግጧል ✅\n\n` +
+        `ትዕዛዝ #${t.orderId} ተረጋግጧል። ቁጥሮችዎ: ${nums}። መልካም እድል!`
+      );
+    },
+    en: (t: TicketRecord) => {
+      const shown = t.selectedNumbers.slice(0, 120).map((n) => `#${n}`).join(', ');
+      const nums =
+        t.selectedNumbers.length > 120
+          ? `${shown} (+${(t.selectedNumbers.length - 120).toLocaleString()} more, ${t.selectedNumbers.length.toLocaleString()} total)`
+          : shown;
+      return (
+        `Your order is confirmed ✅\n\n` +
+        `Order #${t.orderId} is confirmed. Your numbers: ${nums}. Good luck!`
+      );
+    },
   },
 
   ticketRejectedDm: {

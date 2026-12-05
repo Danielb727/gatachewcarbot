@@ -255,7 +255,11 @@ export async function notifyAdminNewTicketOrder(
   if (adminIds.length === 0) return false;
 
   const resolvedMiniAppUrl = resolveBroadcastMiniAppUrl(miniAppUrl);
-  const numsText = ticket.selectedNumbers.map((n) => `#${n}`).join(', ');
+  const shownNums = ticket.selectedNumbers.slice(0, 80).map((n) => `#${n}`).join(', ');
+  const numsText =
+    ticket.selectedNumbers.length > 80
+      ? `${shownNums} (+${(ticket.selectedNumbers.length - 80).toLocaleString()} more, ${ticket.selectedNumbers.length.toLocaleString()} total)`
+      : shownNums;
   const pickMode = ticket.isQuickPick ? 'Quick Pick' : 'Manual Pick';
   const receiptNote = ticket.receiptUrl ? '📎 Receipt photo uploaded' : 'No receipt photo';
 
@@ -406,12 +410,17 @@ async function sendPendingAdminQueue(
   }
 
   for (const t of tickets.slice(0, 5)) {
+    const shownNums = t.selectedNumbers.slice(0, 80).map((n) => `#${n}`).join(', ');
+    const numsText =
+      t.selectedNumbers.length > 80
+        ? `${shownNums} (+${(t.selectedNumbers.length - 80).toLocaleString()} more, ${t.selectedNumbers.length.toLocaleString()} total)`
+        : shownNums;
     const text =
       `🧾 *Pending Ticket Order*\n` +
       `Order ID: \`${t.orderId}\`\n` +
       `Buyer: *${t.fullName}* (${t.phoneNumber})\n` +
       `Lottery: *${t.lotteryTitle}*\n` +
-      `Numbers: *${t.selectedNumbers.map((n) => `#${n}`).join(', ')}*\n` +
+      `Numbers: *${numsText}*\n` +
       `Amount: *${t.totalPrice.toLocaleString()} ETB*\n` +
       `Account: ${t.senderAccount}`;
 
