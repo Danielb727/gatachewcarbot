@@ -76,3 +76,45 @@ export function CountdownTimer({ endDate, copy, compact, showFlame }: CountdownT
     </div>
   );
 }
+
+export function CompactCornerCountdown({ endDate, copy }: { endDate: string; copy: MiniCopy }) {
+  const [time, setTime] = useState(() => getTimeLeft(endDate));
+
+  useEffect(() => {
+    setTime(getTimeLeft(endDate));
+    const timer = setInterval(() => {
+      setTime(getTimeLeft(endDate));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [endDate]);
+
+  return (
+    <div
+      aria-label={copy.timeRemaining}
+      className="px-2.5 py-1.5 rounded-xl bg-black/80 backdrop-blur-md border border-[#F5B71A]/40 shadow-lg flex items-center gap-1.5"
+    >
+      <Flame className="w-3.5 h-3.5 text-[#F5B71A] shrink-0" />
+      <div className="flex items-baseline gap-1 font-extrabold font-sans tabular-nums text-xs text-[#F5B71A] leading-none">
+        <span>
+          {pad(time.days)}
+          <span className="text-[9px] font-bold text-slate-300 ml-0.5">d</span>
+        </span>
+        <span className="text-[#F5B71A]/70">:</span>
+        <span>
+          {pad(time.hrs)}
+          <span className="text-[9px] font-bold text-slate-300 ml-0.5">h</span>
+        </span>
+        <span className="text-[#F5B71A]/70">:</span>
+        <span>
+          {pad(time.min)}
+          <span className="text-[9px] font-bold text-slate-300 ml-0.5">m</span>
+        </span>
+        <span className="text-[#F5B71A]/70">:</span>
+        <span>
+          {pad(time.sec)}
+          <span className="text-[9px] font-bold text-slate-300 ml-0.5">s</span>
+        </span>
+      </div>
+    </div>
+  );
+}

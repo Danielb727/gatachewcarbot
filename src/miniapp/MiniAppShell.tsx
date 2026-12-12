@@ -33,7 +33,7 @@ import {
   updateUserProfile,
 } from '../api';
 import { MINI_I18N } from './miniI18n';
-import { CountdownTimer } from './CountdownTimer';
+import { CountdownTimer, CompactCornerCountdown } from './CountdownTimer';
 import { LotteryDetailModal } from './LotteryDetailModal';
 import { TicketStatusText } from '../components/StatusText';
 
@@ -849,7 +849,7 @@ export function MiniAppShell({ adminToken, onOpenAdminStudio }: MiniAppShellProp
                         className="rounded-2xl overflow-hidden border border-slate-200 dark:border-[#242421] bg-white dark:bg-[#121211] flex flex-col justify-between"
                       >
                         <div>
-                          <div className="h-44 bg-slate-100 dark:bg-[#191917]">
+                          <div className="relative h-44 bg-slate-100 dark:bg-[#191917]">
                             {lot.imageUrl ? (
                               <img
                                 src={lot.imageUrl}
@@ -862,6 +862,9 @@ export function MiniAppShell({ adminToken, onOpenAdminStudio }: MiniAppShellProp
                                 <Car className="w-8 h-8" />
                               </div>
                             )}
+                            <div className="absolute top-2.5 right-2.5">
+                              <CompactCornerCountdown endDate={lot.endDate} copy={copy} />
+                            </div>
                           </div>
                           <div className="p-4 space-y-2.5">
                             <div>
