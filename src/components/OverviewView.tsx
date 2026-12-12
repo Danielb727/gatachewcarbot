@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Car, Check, X, ArrowUpRight, AlertCircle } from 'lucide-react';
+import { Car, Check, X, ArrowUpRight, AlertCircle, Eye } from 'lucide-react';
 import type { OverviewResponse, TicketRecord } from '../types';
 import { TicketStatusText, LotteryStatusText, languageLabel } from './StatusText';
+import { ReceiptViewerModal } from './ReceiptViewerModal';
 
 interface OverviewViewProps {
+  token: string;
   data: OverviewResponse;
   onApprove: (orderId: string) => Promise<void>;
   onReject: (orderId: string) => Promise<void>;
@@ -34,6 +36,7 @@ function VehicleThumb({ src, alt }: { src: string; alt: string }) {
 }
 
 export function OverviewView({
+  token,
   data,
   onApprove,
   onReject,
@@ -41,6 +44,7 @@ export function OverviewView({
 }: OverviewViewProps) {
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [receiptTicket, setReceiptTicket] = useState<TicketRecord | null>(null);
 
   const activeLotteries = data.lotteries.filter((l) => l.status === 'ACTIVE');
   const pendingTickets = data.tickets.filter((t) => t.status === 'PENDING REVIEW');
@@ -212,7 +216,10 @@ export function OverviewView({
                       </td>
                       <td className="py-3 px-4 text-slate-700">{ticket.lotteryTitle}</td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-800 tabular-nums">
-                        {ticket.selectedNumbers.map((n) => `#${n}`).join(', ')}
+                        {ticket.selectedNumbers.slice(0, 20).map((n) => `#${n}`).join(', ')}
+                        {ticket.selectedNumbers.length > 20
+                          ? ` (+${(ticket.selectedNumbers.length - 20).toLocaleString()} more)`
+                          : ''}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-medium text-slate-900 tabular-nums whitespace-nowrap">
                         {ticket.totalPrice.toLocaleString()} ETB
@@ -222,6 +229,14 @@ export function OverviewView({
                       </td>
                       <td className="py-3 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
+                          <button
+                            onClick={() => setReceiptTicket(ticket)}
+                            title="Inspect receipt"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Receipt</span>
+                          </button>
                           <button
                             onClick={() => handleQuickAction(ticket, 'approve')}
                             disabled={busyOrder === ticket.orderId}
@@ -307,6 +322,17 @@ export function OverviewView({
           })}
         </div>
       </section>
+
+      {receiptTicket && (
+        <ReceiptViewerModal
+          token={token}
+          ticket={receiptTicket}
+          busy={busyOrder === receiptTicket.orderId}
+          onClose={() => setReceiptTicket(null)}
+          onApprove={(orderId) => handleQuickAction({ ...receiptTicket, orderId }, 'approve')}
+          onReject={(orderId) => handleQuickAction({ ...receiptTicket, orderId }, 'reject')}
+        />
+      )}
     </div>
   );
 }

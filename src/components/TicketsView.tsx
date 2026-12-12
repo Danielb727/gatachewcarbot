@@ -6,11 +6,11 @@ import {
   Eye,
   Plus,
   AlertTriangle,
-  FileImage,
 } from 'lucide-react';
 import type { LotteryRecord, TicketRecord, TicketStatus } from '../types';
-import { createTicketOrder, fetchReceiptBlobUrl } from '../api';
+import { createTicketOrder } from '../api';
 import { TicketStatusText } from './StatusText';
+import { ReceiptViewerModal } from './ReceiptViewerModal';
 
 interface TicketsViewProps {
   token: string;
@@ -33,11 +33,7 @@ export function TicketsView({
   const [search, setSearch] = useState('');
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [receiptModal, setReceiptModal] = useState<{
-    ticket: TicketRecord;
-    blobUrl: string | null;
-    loading: boolean;
-  } | null>(null);
+  const [receiptTicket, setReceiptTicket] = useState<TicketRecord | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newLotteryId, setNewLotteryId] = useState(lotteries[0]?.id || '');
@@ -54,14 +50,6 @@ export function TicketsView({
       setNewLotteryId(lotteries[0].id);
     }
   }, [lotteries, newLotteryId]);
-
-  useEffect(() => {
-    return () => {
-      if (receiptModal?.blobUrl) {
-        URL.revokeObjectURL(receiptModal.blobUrl);
-      }
-    };
-  }, [receiptModal]);
 
   const filtered = tickets.filter((t) => {
     if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
@@ -100,18 +88,8 @@ export function TicketsView({
     }
   }
 
-  async function openReceipt(ticket: TicketRecord) {
-    if (!ticket.receiptUrl) {
-      setReceiptModal({ ticket, blobUrl: null, loading: false });
-      return;
-    }
-    setReceiptModal({ ticket, blobUrl: null, loading: true });
-    try {
-      const url = await fetchReceiptBlobUrl(token, ticket.receiptUrl);
-      setReceiptModal({ ticket, blobUrl: url, loading: false });
-    } catch {
-      setReceiptModal({ ticket, blobUrl: null, loading: false });
-    }
+  function openReceipt(ticket: TicketRecord) {
+    setReceiptTicket(ticket);
   }
 
   async function handleSubmitOrder(e: React.FormEvent) {
@@ -124,6 +102,10 @@ export function TicketsView({
 
     if (parsedNums.length === 0) {
       setErrorMsg('Enter at least one valid positive ticket number.');
+      return;
+    }
+    if (!newFile) {
+      setErrorMsg('Payment receipt image is required.');
       return;
     }
 
@@ -304,12 +286,18 @@ export function TicketsView({
                       <td className="py-3 px-4 text-xs text-slate-700">{t.lotteryTitle}</td>
                       <td className="py-3 px-4">
                         <div className="font-mono text-xs text-slate-800 tabular-nums">
-                          {t.selectedNumbers.map((n) => `#${n}`).join(', ')}
+                          {t.selectedNumbers.slice(0, 20).map((n) => `#${n}`).join(', ')}
+                          {t.selectedNumbers.length > 20
+                            ? ` (+${(t.selectedNumbers.length - 20).toLocaleString()} more)`
+                            : ''}
                         </div>
                         {conflicts.length > 0 && (
                           <div className="inline-flex items-center gap-1 text-xs text-red-700 mt-0.5">
                             <AlertTriangle className="w-3 h-3" />
-                            <span>Conflict: {conflicts.map((n) => `#${n}`).join(', ')}</span>
+                            <span>
+                              Conflict: {conflicts.slice(0, 12).map((n) => `#${n}`).join(', ')}
+                              {conflicts.length > 12 ? ` (+${conflicts.length - 12} more)` : ''}
+                            </span>
                           </div>
                         )}
                       </td>
@@ -363,59 +351,17 @@ export function TicketsView({
         )}
       </div>
 
-      {/* Receipt Inspection Modal */}
-      {receiptModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Order {receiptModal.ticket.orderId}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {receiptModal.ticket.fullName} · {receiptModal.ticket.senderAccount}
-                </p>
-              </div>
-              <button
-                onClick={() => setReceiptModal(null)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              {receiptModal.loading ? (
-                <div className="h-56 bg-slate-100 rounded-lg animate-pulse" />
-              ) : receiptModal.blobUrl ? (
-                <img
-                  src={receiptModal.blobUrl}
-                  alt="Uploaded payment receipt"
-                  className="w-full max-h-80 object-contain rounded-lg border border-slate-200 bg-slate-50"
-                />
-              ) : (
-                <div className="h-44 bg-slate-50 border border-dashed border-slate-300 rounded-lg flex flex-col items-center justify-center text-slate-500 gap-2">
-                  <FileImage className="w-6 h-6 text-slate-400" />
-                  <span className="text-xs">No image attachment stored for this order</span>
-                </div>
-              )}
-
-              <div className="text-xs text-slate-600 space-y-1">
-                <div>
-                  <span className="font-medium text-slate-800">Selected Numbers: </span>
-                  <span className="font-mono">
-                    {receiptModal.ticket.selectedNumbers.map((n) => `#${n}`).join(', ')}
-                  </span>
-                </div>
-                <div>
-                  <span className="font-medium text-slate-800">Total Amount: </span>
-                  <span className="font-mono">
-                    {receiptModal.ticket.totalPrice.toLocaleString()} ETB
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Receipt Inspection + Full Receipt Lightbox */}
+      {receiptTicket && (
+        <ReceiptViewerModal
+          token={token}
+          ticket={receiptTicket}
+          conflicts={getConflictingNumbers(receiptTicket)}
+          busy={busyOrder === receiptTicket.orderId}
+          onClose={() => setReceiptTicket(null)}
+          onApprove={(orderId) => handleAction(orderId, 'approve')}
+          onReject={(orderId) => handleAction(orderId, 'reject')}
+        />
       )}
 
       {/* Submit Test Order Modal */}
@@ -508,10 +454,11 @@ export function TicketsView({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Receipt Image (JPG/PNG/WEBP, optional)
+                  Receipt Image (JPG/PNG/WEBP, required)
                 </label>
                 <input
                   type="file"
+                  required
                   accept=".jpg,.jpeg,.png,.webp"
                   onChange={(e) => setNewFile(e.target.files?.[0] || null)}
                   className="w-full text-xs text-slate-600"

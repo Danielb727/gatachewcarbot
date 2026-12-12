@@ -376,8 +376,9 @@ export default function App() {
             </div>
           ) : (
             <>
-              {activeTab === 'overview' && (
+              {activeTab === 'overview' && token && (
                 <OverviewView
+                  token={token}
                   data={overview}
                   onApprove={(id) => handleApprove(id)}
                   onReject={(id) => handleReject(id)}

@@ -82,6 +82,19 @@ const upload = multer({
   }),
 });
 
+const handleReceiptUpload: express.RequestHandler = (req, res, next) => {
+  upload.single('receipt')(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({
+        success: false,
+        message: (err as Error).message || 'Invalid receipt image file.',
+      });
+      return;
+    }
+    next();
+  });
+};
+
 const lotteryUpload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
@@ -303,7 +316,7 @@ app.get('/api/payment-accounts', async (_req, res) => {
 });
 
 // Mini App ticket order submission (validated)
-app.post('/api/tickets/order', upload.single('receipt'), async (req, res) => {
+app.post('/api/tickets/order', handleReceiptUpload, async (req, res) => {
   try {
     const lotteryId = asNonEmptyString(req.body?.lotteryId);
     const telegramId = asNonEmptyString(req.body?.telegramId);
@@ -321,10 +334,10 @@ app.post('/api/tickets/order', upload.single('receipt'), async (req, res) => {
       return;
     }
 
-    if (!senderAccountRaw && !req.file) {
+    if (!req.file) {
       res.status(400).json({
         success: false,
-        message: 'Please upload your payment receipt or enter your sender account number.',
+        message: 'Payment receipt image is required. Please upload your receipt screenshot.',
       });
       return;
     }

@@ -84,6 +84,7 @@ export interface MiniCopy {
   paymentTitle: string;
   doneBtn: string;
   receiptAttached: string;
+  receiptRequiredError: string;
 }
 
 export const MINI_I18N: Record<LanguageCode, MiniCopy> = {
@@ -171,6 +172,7 @@ export const MINI_I18N: Record<LanguageCode, MiniCopy> = {
     paymentTitle: 'Payment',
     doneBtn: 'Done ✓',
     receiptAttached: 'Receipt Attached',
+    receiptRequiredError: 'Please upload your payment receipt image to continue.',
   },
   or: {
     brand: 'Getachew Fikadu',
@@ -256,6 +258,7 @@ export const MINI_I18N: Record<LanguageCode, MiniCopy> = {
     paymentTitle: 'Kaffaltii',
     doneBtn: 'Xumurame ✓',
     receiptAttached: 'Nagaheen Ergameera',
+    receiptRequiredError: 'Itti fufuuf maaloo suuraa nagahee kaffaltii ergaa.',
   },
   am: {
     brand: 'ጌታቸው ፈቃዱ',
@@ -341,5 +344,6 @@ export const MINI_I18N: Record<LanguageCode, MiniCopy> = {
     paymentTitle: 'ክፍያ',
     doneBtn: 'ተጠናቋል ✓',
     receiptAttached: 'ደረሰኝ ተያይዟል',
+    receiptRequiredError: 'ለመቀጠል እባክዎ የክፍያ ደረሰኝ ምስል ያስገቡ።',
   },
 };

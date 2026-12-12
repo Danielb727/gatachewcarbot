@@ -230,8 +230,8 @@ export function LotteryDetailModal({
 
   function handleStep2Continue() {
     setError(null);
-    if (!receiptFile && !senderAccount.trim()) {
-      setError('Please upload a payment receipt or enter your sender account number.');
+    if (!receiptFile) {
+      setError(copy.receiptRequiredError);
       return;
     }
     setCheckoutStep(3);
@@ -247,8 +247,8 @@ export function LotteryDetailModal({
       setError('Full name and phone number are required.');
       return;
     }
-    if (!receiptFile && !senderAccount.trim()) {
-      setError('Upload a payment receipt or enter your sender account number.');
+    if (!receiptFile) {
+      setError(copy.receiptRequiredError);
       return;
     }
 
@@ -717,7 +717,7 @@ export function LotteryDetailModal({
                             <Upload className="w-5 h-5" />
                           </div>
                           <div className="text-sm font-bold text-slate-900 dark:text-white truncate px-2">
-                            {copy.uploadReceipt}
+                            {copy.uploadReceipt} <span className="text-red-500">*</span>
                           </div>
                           <div className="text-xs text-slate-500 dark:text-[#8E8E8A]">
                             {copy.receiptFileLimit}
@@ -727,7 +727,11 @@ export function LotteryDetailModal({
                       <input
                         type="file"
                         accept=".jpg,.jpeg,.png,.webp"
-                        onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          setReceiptFile(file);
+                          if (file) setError(null);
+                        }}
                         className="hidden"
                       />
                     </label>

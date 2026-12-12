@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { store } from './store.ts';
 import { I18N, LANG_LABELS } from './i18n.ts';
 import type {
@@ -237,6 +239,44 @@ export async function sendRateLimitedBroadcast(
   return log;
 }
 
+function resolveReceiptImagePath(receiptUrl: string | null | undefined): string | undefined {
+  if (!receiptUrl) return undefined;
+  const clean = receiptUrl.trim();
+  if (!clean.startsWith('/api/admin/receipts/')) return undefined;
+  const filename = path.basename(clean);
+  if (!filename) return undefined;
+  const receiptsDir = path.resolve(process.cwd(), 'uploads', 'receipts');
+  const resolved = path.resolve(receiptsDir, filename);
+  if (resolved.startsWith(receiptsDir + path.sep) && fs.existsSync(resolved)) {
+    return resolved;
+  }
+  return undefined;
+}
+
+async function sendTicketOrderToAdmin(
+  transport: BotTransport,
+  adminId: string,
+  text: string,
+  receiptPath: string | undefined,
+  inlineKeyboard: InlineButton[][],
+  shortPhotoCaption: string,
+): Promise<boolean> {
+  if (receiptPath && transport.sendPhoto) {
+    if (text.length <= 1024) {
+      const photoRes = await transport.sendPhoto(adminId, receiptPath, text, { inlineKeyboard });
+      if (photoRes.ok) return true;
+    } else {
+      const photoRes = await transport.sendPhoto(adminId, receiptPath, shortPhotoCaption);
+      if (photoRes.ok) {
+        const msgRes = await transport.sendMessage(adminId, text, { inlineKeyboard });
+        return msgRes.ok;
+      }
+    }
+  }
+  const res = await transport.sendMessage(adminId, text, { inlineKeyboard });
+  return res.ok;
+}
+
 export async function notifyAdminNewTicketOrder(
   transport: BotTransport,
   ticket: TicketRecord,
@@ -261,7 +301,8 @@ export async function notifyAdminNewTicketOrder(
       ? `${shownNums} (+${(ticket.selectedNumbers.length - 80).toLocaleString()} more, ${ticket.selectedNumbers.length.toLocaleString()} total)`
       : shownNums;
   const pickMode = ticket.isQuickPick ? 'Quick Pick' : 'Manual Pick';
-  const receiptNote = ticket.receiptUrl ? '📎 Receipt photo uploaded' : 'No receipt photo';
+  const receiptPath = resolveReceiptImagePath(ticket.receiptUrl);
+  const receiptNote = ticket.receiptUrl ? '📎 Receipt photo attached' : 'No receipt photo';
 
   const text =
     `🔔 *New Lucky Number Order!*\n\n` +
@@ -282,16 +323,21 @@ export async function notifyAdminNewTicketOrder(
         firstName: 'Admin',
         language: 'en',
       });
-      const res = await transport.sendMessage(adminId, text, {
-        inlineKeyboard: [
+      const ok = await sendTicketOrderToAdmin(
+        transport,
+        adminId,
+        text,
+        receiptPath,
+        [
           [
             { text: '✅ Approve', callbackData: `admin_approve_${ticket.orderId}` },
             { text: '❌ Reject', callbackData: `admin_reject_${ticket.orderId}` },
           ],
           [{ text: '🚗 Open App', webAppUrl: appUrl }],
         ],
-      });
-      if (res.ok) anySent = true;
+        `📎 Receipt for Order \`${ticket.orderId}\` (${escapeMarkdown(ticket.fullName)})`,
+      );
+      if (ok) anySent = true;
     }),
   );
 
@@ -415,23 +461,29 @@ async function sendPendingAdminQueue(
       t.selectedNumbers.length > 80
         ? `${shownNums} (+${(t.selectedNumbers.length - 80).toLocaleString()} more, ${t.selectedNumbers.length.toLocaleString()} total)`
         : shownNums;
+    const receiptPath = resolveReceiptImagePath(t.receiptUrl);
     const text =
       `🧾 *Pending Ticket Order*\n` +
       `Order ID: \`${t.orderId}\`\n` +
-      `Buyer: *${t.fullName}* (${t.phoneNumber})\n` +
-      `Lottery: *${t.lotteryTitle}*\n` +
+      `Buyer: *${escapeMarkdown(t.fullName)}* (${escapeMarkdown(t.phoneNumber)})\n` +
+      `Lottery: *${escapeMarkdown(t.lotteryTitle)}*\n` +
       `Numbers: *${numsText}*\n` +
       `Amount: *${t.totalPrice.toLocaleString()} ETB*\n` +
-      `Account: ${t.senderAccount}`;
+      `Account: ${escapeMarkdown(t.senderAccount)}`;
 
-    await transport.sendMessage(actor.telegramId, text, {
-      inlineKeyboard: [
+    await sendTicketOrderToAdmin(
+      transport,
+      actor.telegramId,
+      text,
+      receiptPath,
+      [
         [
           { text: '✅ Approve', callbackData: `admin_approve_${t.orderId}` },
           { text: '❌ Reject', callbackData: `admin_reject_${t.orderId}` },
         ],
       ],
-    });
+      `📎 Receipt for Order \`${t.orderId}\` (${escapeMarkdown(t.fullName)})`,
+    );
   }
 }
 
