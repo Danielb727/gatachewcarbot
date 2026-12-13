@@ -305,6 +305,7 @@ app.get('/api/auth/miniapp-role', (req, res) => {
 
 // Public / Mini App read lotteries
 app.get('/api/lotteries', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const lotteries = await store.listLotteries();
   res.json({ success: true, lotteries });
 });
@@ -366,6 +367,9 @@ app.post('/api/tickets/order', handleReceiptUpload, async (req, res) => {
     const effectivePhone = existingUser?.phoneNumber?.trim() || phoneNumber;
 
     const receiptUrl = req.file ? `/api/admin/receipts/${req.file.filename}` : null;
+    if (req.file && receiptUrl) {
+      await store.saveMediaFile(receiptUrl, req.file.path, req.file.mimetype);
+    }
     const result = await store.createTicketOrder({
       lotteryId,
       telegramId,
@@ -607,30 +611,45 @@ app.put('/api/admin/payment-accounts', requireAdmin, async (req, res) => {
   res.json({ success: true, accounts: saved });
 });
 
-app.get('/api/admin/receipts/:filename', requireAdmin, (req, res) => {
+app.get('/api/admin/receipts/:filename', requireAdmin, async (req, res) => {
   const filename = path.basename(String(req.params.filename || ''));
   const resolved = path.resolve(UPLOAD_DIR, filename);
-  if (!resolved.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+  if (!resolved.startsWith(UPLOAD_DIR + path.sep)) {
+    res.status(404).json({ success: false, message: 'Receipt not found.' });
+    return;
+  }
+  const available = await store.ensureMediaOnDisk(`/api/admin/receipts/${filename}`, resolved);
+  if (!available) {
     res.status(404).json({ success: false, message: 'Receipt not found.' });
     return;
   }
   res.sendFile(resolved);
 });
 
-app.get('/api/lottery-images/:filename', (req, res) => {
+app.get('/api/lottery-images/:filename', async (req, res) => {
   const filename = path.basename(String(req.params.filename || ''));
   const resolved = path.resolve(LOTTERY_UPLOAD_DIR, filename);
-  if (!resolved.startsWith(LOTTERY_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+  if (!resolved.startsWith(LOTTERY_UPLOAD_DIR + path.sep)) {
+    res.status(404).json({ success: false, message: 'Lottery image not found.' });
+    return;
+  }
+  const available = await store.ensureMediaOnDisk(`/api/lottery-images/${filename}`, resolved);
+  if (!available) {
     res.status(404).json({ success: false, message: 'Lottery image not found.' });
     return;
   }
   res.sendFile(resolved);
 });
 
-app.get('/api/broadcast-images/:filename', (req, res) => {
+app.get('/api/broadcast-images/:filename', async (req, res) => {
   const filename = path.basename(String(req.params.filename || ''));
   const resolved = path.resolve(BROADCAST_UPLOAD_DIR, filename);
-  if (!resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+  if (!resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep)) {
+    res.status(404).json({ success: false, message: 'Broadcast image not found.' });
+    return;
+  }
+  const available = await store.ensureMediaOnDisk(`/api/broadcast-images/${filename}`, resolved);
+  if (!available) {
     res.status(404).json({ success: false, message: 'Broadcast image not found.' });
     return;
   }
@@ -674,6 +693,10 @@ app.post('/api/lotteries', requireAdmin, handleLotteryImageUpload, async (req, r
       message: 'Valid title, carModel, ticketPrice (>0), and totalNumbers (10-40000) are required.',
     });
     return;
+  }
+
+  if (req.file && uploadedImageUrl) {
+    await store.saveMediaFile(uploadedImageUrl, req.file.path, req.file.mimetype);
   }
 
   const lottery = await store.createLottery({
@@ -749,7 +772,9 @@ app.patch('/api/lotteries/:id', requireAdmin, handleLotteryImageUpload, async (r
     patch.durationDays = days;
   }
   if (req.file) {
-    patch.imageUrl = `/api/lottery-images/${req.file.filename}`;
+    const newImgUrl = `/api/lottery-images/${req.file.filename}`;
+    await store.saveMediaFile(newImgUrl, req.file.path, req.file.mimetype);
+    patch.imageUrl = newImgUrl;
   } else if (typeof req.body?.imageUrl === 'string' && req.body.imageUrl.trim()) {
     patch.imageUrl = req.body.imageUrl.trim();
   }
@@ -847,19 +872,25 @@ app.patch('/api/admin/tickets/:orderId/reject', requireAdmin, async (req, res) =
   res.json({ success: true, ticket: result.ticket, notified });
 });
 
-function resolveLocalImagePath(imageUrl: string): string | undefined {
+async function resolveLocalImagePath(imageUrl: string): Promise<string | undefined> {
   const clean = imageUrl.trim();
   if (clean.startsWith('/api/lottery-images/')) {
     const filename = path.basename(clean);
     const resolved = path.resolve(LOTTERY_UPLOAD_DIR, filename);
-    if (resolved.startsWith(LOTTERY_UPLOAD_DIR + path.sep) && fs.existsSync(resolved)) {
+    if (
+      resolved.startsWith(LOTTERY_UPLOAD_DIR + path.sep) &&
+      (await store.ensureMediaOnDisk(clean, resolved))
+    ) {
       return resolved;
     }
   }
   if (clean.startsWith('/api/broadcast-images/')) {
     const filename = path.basename(clean);
     const resolved = path.resolve(BROADCAST_UPLOAD_DIR, filename);
-    if (resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep) && fs.existsSync(resolved)) {
+    if (
+      resolved.startsWith(BROADCAST_UPLOAD_DIR + path.sep) &&
+      (await store.ensureMediaOnDisk(clean, resolved))
+    ) {
       return resolved;
     }
   }
@@ -886,6 +917,10 @@ app.post('/api/admin/broadcast', requireAdmin, handleBroadcastImageUpload, async
   let imagePath: string | undefined = req.file ? req.file.path : undefined;
   let imageUrl: string | null = req.file ? `/api/broadcast-images/${req.file.filename}` : null;
 
+  if (req.file && imageUrl) {
+    await store.saveMediaFile(imageUrl, req.file.path, req.file.mimetype);
+  }
+
   if (imageMode === 'gallery' && !imagePath) {
     res.status(400).json({
       success: false,
@@ -901,7 +936,7 @@ app.post('/api/admin/broadcast', requireAdmin, handleBroadcastImageUpload, async
       res.status(400).json({ success: false, message: 'Please select a car lottery.' });
       return;
     }
-    const resolved = lottery.imageUrl ? resolveLocalImagePath(lottery.imageUrl) : undefined;
+    const resolved = lottery.imageUrl ? await resolveLocalImagePath(lottery.imageUrl) : undefined;
     if (!resolved) {
       res.status(400).json({
         success: false,
@@ -1001,7 +1036,11 @@ async function bootstrap() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distPath));
-    app.get('/{*path}', (_req, res) => {
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

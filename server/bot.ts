@@ -207,10 +207,32 @@ export function getLiveBotTransport(): BotTransport {
                 await dispatchPhoto(false, false);
                 return { ok: true };
               } catch {
+                // Fall through to sendDocument fallback below
+              }
+            }
+          }
+          if (fs.existsSync(photoPath)) {
+            try {
+              await activeBot.api.sendDocument(chatId, new InputFile(photoPath), {
+                ...(caption ? { caption } : {}),
+                ...(caption ? { parse_mode: 'Markdown' as const } : {}),
+                ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+              });
+              return { ok: true };
+            } catch {
+              try {
+                await activeBot.api.sendDocument(chatId, new InputFile(photoPath), {
+                  ...(caption ? { caption } : {}),
+                  ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+                });
+                return { ok: true };
+              } catch (docErr) {
+                console.warn('Telegram sendPhoto and sendDocument fallback failed:', (docErr as Error).message);
                 return { ok: false };
               }
             }
           }
+          console.warn('Telegram sendPhoto failed:', errorObj.description);
           return { ok: false };
         }
         if (errorObj?.error_code === 429 && errorObj.parameters?.retry_after) {
@@ -226,6 +248,7 @@ export function getLiveBotTransport(): BotTransport {
         if (errorObj?.error_code === 403) {
           return { ok: false, blocked: true };
         }
+        console.warn('Telegram sendPhoto error:', errorObj?.error_code, errorObj?.description);
         return { ok: false };
       }
     },
@@ -379,8 +402,19 @@ export async function startTelegramBotIfConfigured(): Promise<void> {
       miniAppUrl,
       adminTelegramId,
     };
-    const notice = await handleBotCallbackAction(actor, ctx.callbackQuery.data, transport);
+    const data = ctx.callbackQuery.data;
+    const notice = await handleBotCallbackAction(actor, data, transport);
     await ctx.answerCallbackQuery({ text: notice }).catch(() => {});
+
+    if (
+      (data.startsWith('admin_approve_') || data.startsWith('admin_reject_')) &&
+      notice !== 'Unauthorized' &&
+      notice !== 'Conflict detected'
+    ) {
+      await ctx
+        .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
+        .catch(() => {});
+    }
   });
 
   bot.on('message:contact', async (ctx) => {

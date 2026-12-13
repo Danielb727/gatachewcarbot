@@ -336,12 +336,22 @@ const AdminConfigSchema = new mongoose.Schema({
   value: { type: String, required: true },
 });
 
+const MediaSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, index: true },
+    mimeType: { type: String, required: true },
+    data: { type: Buffer, required: true },
+  },
+  { timestamps: true },
+);
+
 const MongoUser = mongoose.models.User || mongoose.model('User', UserSchema);
 const MongoLottery = mongoose.models.Lottery || mongoose.model('Lottery', LotterySchema);
 const MongoTicket = mongoose.models.Ticket || mongoose.model('Ticket', TicketSchema);
 const MongoBroadcast = mongoose.models.Broadcast || mongoose.model('Broadcast', BroadcastSchema);
 const MongoAdminConfig =
   mongoose.models.AdminConfig || mongoose.model('AdminConfig', AdminConfigSchema);
+const MongoMedia = mongoose.models.Media || mongoose.model('Media', MediaSchema);
 
 class StoreManager {
   private data: StoreData;
@@ -404,6 +414,37 @@ class StoreManager {
 
   isMongoActive(): boolean {
     return this.usingMongo;
+  }
+
+  async saveMediaFile(key: string, filePath: string, mimeType: string): Promise<void> {
+    if (!this.usingMongo) return;
+    try {
+      const data = await fs.promises.readFile(filePath);
+      await MongoMedia.updateOne(
+        { key },
+        { $set: { key, mimeType: mimeType || 'image/jpeg', data } },
+        { upsert: true },
+      );
+    } catch (err) {
+      console.warn('Failed to persist media in MongoDB:', (err as Error).message);
+    }
+  }
+
+  async ensureMediaOnDisk(key: string, diskPath: string): Promise<boolean> {
+    if (fs.existsSync(diskPath)) return true;
+    if (!this.usingMongo) return false;
+    try {
+      const doc = await MongoMedia.findOne({ key }).lean();
+      if (!doc || !doc.data) return false;
+      const raw = doc.data as unknown as { buffer?: Buffer } | Buffer;
+      const buf = Buffer.isBuffer(raw) ? raw : Buffer.from((raw as { buffer: Uint8Array }).buffer);
+      await fs.promises.mkdir(path.dirname(diskPath), { recursive: true });
+      await fs.promises.writeFile(diskPath, buf);
+      return true;
+    } catch (err) {
+      console.warn('Failed to restore media from MongoDB:', (err as Error).message);
+      return false;
+    }
   }
 
   async getAdminHash(): Promise<string | null> {
@@ -952,7 +993,10 @@ class StoreManager {
       const ticket = await MongoTicket.findOne({ orderId: String(orderId) });
       if (!ticket) return { ok: false, message: 'Ticket order not found.' };
       if (ticket.status === 'APPROVED') {
-        return { ok: true, ticket: ticket.toObject() as TicketRecord };
+        return { ok: false, message: 'This order was already approved.' };
+      }
+      if (ticket.status === 'REJECTED') {
+        return { ok: false, message: 'This order was already rejected.' };
       }
       const lottery = await MongoLottery.findOne({ id: ticket.lotteryId });
       if (!lottery) return { ok: false, message: 'Associated lottery not found.' };
@@ -991,7 +1035,12 @@ class StoreManager {
 
     const ticket = this.data.tickets.find((t) => t.orderId === String(orderId));
     if (!ticket) return { ok: false, message: 'Ticket order not found.' };
-    if (ticket.status === 'APPROVED') return { ok: true, ticket };
+    if (ticket.status === 'APPROVED') {
+      return { ok: false, message: 'This order was already approved.' };
+    }
+    if (ticket.status === 'REJECTED') {
+      return { ok: false, message: 'This order was already rejected.' };
+    }
 
     const lottery = this.data.lotteries.find((l) => l.id === ticket.lotteryId);
     if (!lottery) return { ok: false, message: 'Associated lottery not found.' };
@@ -1023,8 +1072,16 @@ class StoreManager {
     reviewNote?: string,
   ): Promise<{ ok: boolean; message?: string; ticket?: TicketRecord }> {
     if (this.usingMongo) {
+      const existing = await MongoTicket.findOne({ orderId: String(orderId) });
+      if (!existing) return { ok: false, message: 'Ticket order not found.' };
+      if (existing.status === 'APPROVED') {
+        return { ok: false, message: 'This order was already approved and cannot be rejected.' };
+      }
+      if (existing.status === 'REJECTED') {
+        return { ok: false, message: 'This order was already rejected.' };
+      }
       const ticket = await MongoTicket.findOneAndUpdate(
-        { orderId: String(orderId) },
+        { orderId: String(orderId), status: 'PENDING REVIEW' },
         {
           $set: {
             status: 'REJECTED',
@@ -1034,12 +1091,18 @@ class StoreManager {
         },
         { returnDocument: 'after' },
       ).lean();
-      if (!ticket) return { ok: false, message: 'Ticket order not found.' };
+      if (!ticket) return { ok: false, message: 'Ticket order could not be rejected.' };
       return { ok: true, ticket: ticket as unknown as TicketRecord };
     }
 
     const ticket = this.data.tickets.find((t) => t.orderId === String(orderId));
     if (!ticket) return { ok: false, message: 'Ticket order not found.' };
+    if (ticket.status === 'APPROVED') {
+      return { ok: false, message: 'This order was already approved and cannot be rejected.' };
+    }
+    if (ticket.status === 'REJECTED') {
+      return { ok: false, message: 'This order was already rejected.' };
+    }
     ticket.status = 'REJECTED';
     ticket.reviewedAt = new Date().toISOString();
     if (reviewNote) ticket.reviewNote = reviewNote;

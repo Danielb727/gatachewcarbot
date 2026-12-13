@@ -239,7 +239,9 @@ export async function sendRateLimitedBroadcast(
   return log;
 }
 
-function resolveReceiptImagePath(receiptUrl: string | null | undefined): string | undefined {
+async function resolveReceiptImagePath(
+  receiptUrl: string | null | undefined,
+): Promise<string | undefined> {
   if (!receiptUrl) return undefined;
   const clean = receiptUrl.trim();
   if (!clean.startsWith('/api/admin/receipts/')) return undefined;
@@ -247,10 +249,9 @@ function resolveReceiptImagePath(receiptUrl: string | null | undefined): string 
   if (!filename) return undefined;
   const receiptsDir = path.resolve(process.cwd(), 'uploads', 'receipts');
   const resolved = path.resolve(receiptsDir, filename);
-  if (resolved.startsWith(receiptsDir + path.sep) && fs.existsSync(resolved)) {
-    return resolved;
-  }
-  return undefined;
+  if (!resolved.startsWith(receiptsDir + path.sep)) return undefined;
+  const exists = await store.ensureMediaOnDisk(clean, resolved);
+  return exists ? resolved : undefined;
 }
 
 async function sendTicketOrderToAdmin(
@@ -301,7 +302,7 @@ export async function notifyAdminNewTicketOrder(
       ? `${shownNums} (+${(ticket.selectedNumbers.length - 80).toLocaleString()} more, ${ticket.selectedNumbers.length.toLocaleString()} total)`
       : shownNums;
   const pickMode = ticket.isQuickPick ? 'Quick Pick' : 'Manual Pick';
-  const receiptPath = resolveReceiptImagePath(ticket.receiptUrl);
+  const receiptPath = await resolveReceiptImagePath(ticket.receiptUrl);
   const receiptNote = ticket.receiptUrl ? '📎 Receipt photo attached' : 'No receipt photo';
 
   const text =
@@ -461,7 +462,7 @@ async function sendPendingAdminQueue(
       t.selectedNumbers.length > 80
         ? `${shownNums} (+${(t.selectedNumbers.length - 80).toLocaleString()} more, ${t.selectedNumbers.length.toLocaleString()} total)`
         : shownNums;
-    const receiptPath = resolveReceiptImagePath(t.receiptUrl);
+    const receiptPath = await resolveReceiptImagePath(t.receiptUrl);
     const text =
       `🧾 *Pending Ticket Order*\n` +
       `Order ID: \`${t.orderId}\`\n` +
@@ -844,7 +845,7 @@ export async function handleBotCallbackAction(
     const res = await store.approveTicket(orderId, 'Approved via Telegram bot');
     if (!res.ok) {
       await transport.sendMessage(actor.telegramId, `⚠️ Cannot approve \`${orderId}\`: ${res.message}`);
-      return 'Conflict detected';
+      return res.conflicts && res.conflicts.length > 0 ? 'Conflict detected' : 'Already processed';
     }
     await notifyTicketDecision(transport, orderId, 'APPROVED');
     await transport.sendMessage(
@@ -862,7 +863,7 @@ export async function handleBotCallbackAction(
     const res = await store.rejectTicket(orderId, 'Rejected via Telegram bot');
     if (!res.ok) {
       await transport.sendMessage(actor.telegramId, `⚠️ ${res.message}`);
-      return 'Order not found';
+      return 'Already processed';
     }
     await notifyTicketDecision(transport, orderId, 'REJECTED', 'Rejected via Telegram review');
     await transport.sendMessage(

@@ -146,6 +146,7 @@ export function MiniAppShell({ adminToken, onOpenAdminStudio }: MiniAppShellProp
   const [isTelegramAdmin, setIsTelegramAdmin] = useState(false);
   const [adminAllTickets, setAdminAllTickets] = useState<TicketRecord[]>([]);
   const [ticketScope, setTicketScope] = useState<'all_users' | 'mine'>('all_users');
+  const [featuredImgFailed, setFeaturedImgFailed] = useState(false);
 
   const copy = MINI_I18N[lang];
 
@@ -459,6 +460,10 @@ export function MiniAppShell({ adminToken, onOpenAdminStudio }: MiniAppShellProp
     lotteries.find((l) => l.status === 'ACTIVE') ||
     lotteries[0];
 
+  useEffect(() => {
+    setFeaturedImgFailed(false);
+  }, [featuredLottery?.imageUrl]);
+
   const listLotteries = lotteries.filter((l) => {
     if (l.status !== 'ACTIVE') return false;
     if (featuredLottery && l.id === featuredLottery.id) return false;
@@ -676,12 +681,19 @@ export function MiniAppShell({ adminToken, onOpenAdminStudio }: MiniAppShellProp
                 <section className="rounded-3xl overflow-hidden border border-emerald-200 dark:border-[#125C3E] bg-gradient-to-b from-white via-emerald-50/40 to-emerald-100/50 dark:from-[#095C3B] dark:via-[#063E28] dark:to-[#032015]">
                   {/* Vehicle Photo */}
                   <div className="relative h-60 sm:h-72 bg-slate-200 dark:bg-[#0D110F]">
-                    <img
-                      src={featuredLottery.imageUrl}
-                      alt={featuredLottery.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                    {featuredLottery.imageUrl && !featuredImgFailed ? (
+                      <img
+                        src={featuredLottery.imageUrl}
+                        alt={featuredLottery.title}
+                        referrerPolicy="no-referrer"
+                        onError={() => setFeaturedImgFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-400">
+                        <Car className="w-12 h-12" />
+                      </div>
+                    )}
                     <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white dark:from-[#095C3B] to-transparent pointer-events-none" />
                     <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#4A3B16]/80 backdrop-blur-xs border border-[#F5B71A]/40 text-[#F5B71A] text-xs font-semibold flex items-center gap-1">
                       <Flame className="w-3.5 h-3.5" />
