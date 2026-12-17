@@ -33,6 +33,7 @@ export function BroadcastsView({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [activeBroadcastId, setActiveBroadcastId] = useState<string | null>(null);
   const [resultNotice, setResultNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +54,37 @@ export function BroadcastsView({
       URL.revokeObjectURL(objectUrl);
     };
   }, [imageFile]);
+
+  const hasRecentInProgress = broadcasts.some((b) => {
+    const processed = b.delivered + b.failed + b.blocked;
+    if (b.totalTargets <= 0 || processed >= b.totalTargets) return false;
+    const ageMs = Date.now() - new Date(b.createdAt).getTime();
+    return Number.isFinite(ageMs) && ageMs < 30 * 60 * 1000;
+  });
+
+  useEffect(() => {
+    if (activeBroadcastId) {
+      const tracked = broadcasts.find((b) => b.id === activeBroadcastId);
+      if (tracked && tracked.delivered + tracked.failed + tracked.blocked >= tracked.totalTargets) {
+        setResultNotice(
+          `Broadcast completed: ${tracked.delivered} delivered (${tracked.blocked} blocked, ${tracked.failed} failed).`,
+        );
+        setActiveBroadcastId(null);
+      }
+    }
+  }, [activeBroadcastId, broadcasts]);
+
+  useEffect(() => {
+    if (!activeBroadcastId && !hasRecentInProgress) return;
+    const timer = window.setInterval(() => {
+      void onSent().catch(() => {
+        // Ignore transient polling failures
+      });
+    }, 2500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeBroadcastId, hasRecentInProgress, onSent]);
 
   const selectedLottery =
     activeLotteries.find((l) => l.id === selectedLotteryId) || activeLotteries[0] || null;
@@ -93,9 +125,18 @@ export function BroadcastsView({
       }
 
       const res = await sendBroadcast(token, fd);
-      setResultNotice(
-        `Broadcast sent to ${res.log.delivered} subscribers (${res.log.blocked} blocked, ${res.log.failed} failed).`,
-      );
+      const processed = res.log.delivered + res.log.failed + res.log.blocked;
+      if (processed < res.log.totalTargets) {
+        setActiveBroadcastId(res.log.id);
+        setResultNotice(
+          `Broadcast started for ${res.log.totalTargets} subscribers — delivering in background (~25/sec). Counts update below automatically.`,
+        );
+      } else {
+        setActiveBroadcastId(null);
+        setResultNotice(
+          `Broadcast sent to ${res.log.delivered} subscribers (${res.log.blocked} blocked, ${res.log.failed} failed).`,
+        );
+      }
       if (imageMode === 'gallery') {
         setImageFile(null);
       }
@@ -412,41 +453,48 @@ export function BroadcastsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
-                {broadcasts.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-5">
-                      {log.imageUrl ? (
-                        <img
-                          src={log.imageUrl}
-                          alt="Broadcast"
-                          className="w-9 h-9 rounded-md object-cover border border-slate-200"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400">
-                          <ImageIcon className="w-4 h-4" />
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-800 max-w-md truncate">
-                      {log.message}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                      {log.languageFilter === 'all' ? 'All' : languageLabel(log.languageFilter)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs text-green-700 tabular-nums">
-                      {log.delivered}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs text-amber-700 tabular-nums">
-                      {log.blocked}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs text-red-700 tabular-nums">
-                      {log.failed}
-                    </td>
-                    <td className="py-3 px-5 text-xs text-slate-500 whitespace-nowrap">
-                      {log.sentBy}
-                    </td>
-                  </tr>
-                ))}
+                {broadcasts.map((log) => {
+                  const processed = log.delivered + log.failed + log.blocked;
+                  const isSending =
+                    log.totalTargets > 0 &&
+                    processed < log.totalTargets &&
+                    Date.now() - new Date(log.createdAt).getTime() < 30 * 60 * 1000;
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-5">
+                        {log.imageUrl ? (
+                          <img
+                            src={log.imageUrl}
+                            alt="Broadcast"
+                            className="w-9 h-9 rounded-md object-cover border border-slate-200"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400">
+                            <ImageIcon className="w-4 h-4" />
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-800 max-w-md truncate">
+                        {log.message}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                        {log.languageFilter === 'all' ? 'All' : languageLabel(log.languageFilter)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs text-green-700 tabular-nums whitespace-nowrap">
+                        {isSending ? `${log.delivered} / ${log.totalTargets}` : log.delivered}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs text-amber-700 tabular-nums">
+                        {log.blocked}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs text-red-700 tabular-nums">
+                        {log.failed}
+                      </td>
+                      <td className="py-3 px-5 text-xs text-slate-500 whitespace-nowrap">
+                        {log.sentBy}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -138,6 +138,7 @@ export async function sendRateLimitedBroadcast(
     miniAppUrl?: string;
     imagePath?: string;
     imageUrl?: string | null;
+    runInBackground?: boolean;
   },
 ) {
   const allUsers = await store.listUsers();
@@ -148,82 +149,142 @@ export async function sendRateLimitedBroadcast(
   });
 
   const resolvedMiniAppUrl = resolveBroadcastMiniAppUrl(params.miniAppUrl);
+  const CHUNK_SIZE = 25;
 
   let delivered = 0;
   let failed = 0;
   let blocked = 0;
+  const blockedIds: string[] = [];
 
-  const CHUNK_SIZE = 12;
-  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
-    const batch = targets.slice(i, i + CHUNK_SIZE);
-    await Promise.all(
-      batch.map(async (user) => {
-        const appUrl = buildUserMiniAppUrl(resolvedMiniAppUrl, user);
-        const replyMarkup: BotReplyOptions = {
-          inlineKeyboard: [[{ text: '🚗 Open App', webAppUrl: appUrl }]],
-        };
+  const deliverToUser = async (user: UserRecord): Promise<boolean> => {
+    const appUrl = buildUserMiniAppUrl(resolvedMiniAppUrl, user);
+    const replyMarkup: BotReplyOptions = {
+      inlineKeyboard: [[{ text: '🚗 Open App', webAppUrl: appUrl }]],
+    };
 
-        if (params.imagePath && transport.sendPhoto) {
-          if (params.message.length <= 1024) {
-            const photoRes = await transport.sendPhoto(
-              user.telegramId,
-              params.imagePath,
-              params.message,
-              replyMarkup,
-            );
-            if (photoRes.ok) {
-              delivered += 1;
-            } else if (photoRes.blocked) {
-              blocked += 1;
-              await store.upsertUser(user.telegramId, { isBlocked: true });
-            } else {
-              failed += 1;
-            }
-            return;
-          }
-
-          const photoRes = await transport.sendPhoto(user.telegramId, params.imagePath);
-          if (photoRes.blocked) {
-            blocked += 1;
-            await store.upsertUser(user.telegramId, { isBlocked: true });
-            return;
-          }
-          const textRes = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
-          if (textRes.ok) {
-            delivered += 1;
-          } else if (textRes.blocked) {
-            blocked += 1;
-            await store.upsertUser(user.telegramId, { isBlocked: true });
-          } else {
-            failed += 1;
-          }
-          return;
-        }
-
-        if (transport.sendCarSticker) {
-          const stickerRes = await transport.sendCarSticker(user.telegramId);
-          if (stickerRes.blocked) {
-            blocked += 1;
-            await store.upsertUser(user.telegramId, { isBlocked: true });
-            return;
-          }
-        }
-
-        const res = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
-        if (res.ok) {
+    if (params.imagePath && transport.sendPhoto) {
+      if (params.message.length <= 1024) {
+        const photoRes = await transport.sendPhoto(
+          user.telegramId,
+          params.imagePath,
+          params.message,
+          replyMarkup,
+        );
+        if (photoRes.ok) {
           delivered += 1;
-        } else if (res.blocked) {
+          return true;
+        }
+        if (photoRes.blocked) {
           blocked += 1;
-          await store.upsertUser(user.telegramId, { isBlocked: true });
+          blockedIds.push(user.telegramId);
         } else {
           failed += 1;
         }
-      }),
-    );
-    if (i + CHUNK_SIZE < targets.length) {
-      await new Promise((r) => setTimeout(r, 1000));
+        return false;
+      }
+
+      const photoRes = await transport.sendPhoto(user.telegramId, params.imagePath);
+      if (photoRes.blocked) {
+        blocked += 1;
+        blockedIds.push(user.telegramId);
+        return false;
+      }
+      const textRes = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
+      if (textRes.ok) {
+        delivered += 1;
+        return photoRes.ok;
+      }
+      if (textRes.blocked) {
+        blocked += 1;
+        blockedIds.push(user.telegramId);
+      } else {
+        failed += 1;
+      }
+      return false;
     }
+
+    if (transport.sendCarSticker) {
+      const stickerRes = await transport.sendCarSticker(user.telegramId);
+      if (stickerRes.blocked) {
+        blocked += 1;
+        blockedIds.push(user.telegramId);
+        return false;
+      }
+    }
+
+    const res = await transport.sendMessage(user.telegramId, params.message, replyMarkup);
+    if (res.ok) {
+      delivered += 1;
+      return true;
+    }
+    if (res.blocked) {
+      blocked += 1;
+      blockedIds.push(user.telegramId);
+    } else {
+      failed += 1;
+    }
+    return false;
+  };
+
+  const executeDelivery = async (logId?: string) => {
+    let startIdx = 0;
+    // Warm Telegram file_id cache once before parallel chunks so photo isn't uploaded 25x simultaneously
+    if (params.imagePath && transport.sendPhoto && targets.length > 1) {
+      const maxWarmup = Math.min(3, targets.length);
+      while (startIdx < maxWarmup) {
+        const warmed = await deliverToUser(targets[startIdx]);
+        startIdx += 1;
+        if (warmed) break;
+      }
+    }
+
+    let batchCount = 0;
+    for (let i = startIdx; i < targets.length; i += CHUNK_SIZE) {
+      const batchStart = Date.now();
+      const batch = targets.slice(i, i + CHUNK_SIZE);
+      await Promise.all(batch.map((user) => deliverToUser(user)));
+      batchCount += 1;
+
+      if (logId && batchCount % 3 === 0) {
+        await store.updateBroadcast(logId, { delivered, failed, blocked });
+      }
+
+      if (i + CHUNK_SIZE < targets.length) {
+        const elapsed = Date.now() - batchStart;
+        if (elapsed < 1020) {
+          await new Promise((r) => setTimeout(r, 1020 - elapsed));
+        }
+      }
+    }
+
+    if (blockedIds.length > 0) {
+      await store.markUsersBlocked(blockedIds);
+    }
+    if (logId) {
+      await store.updateBroadcast(logId, { delivered, failed, blocked });
+    }
+  };
+
+  if (params.runInBackground && targets.length > CHUNK_SIZE) {
+    const initialLog = await store.addBroadcast({
+      message: params.message,
+      languageFilter: params.languageFilter,
+      imageUrl: params.imageUrl ?? null,
+      totalTargets: targets.length,
+      delivered: 0,
+      failed: 0,
+      blocked: 0,
+      sentBy: params.sentBy,
+    });
+
+    void executeDelivery(initialLog.id).catch((err) => {
+      console.error('Background broadcast delivery error:', err);
+    });
+
+    return initialLog;
   }
+
+  await executeDelivery();
 
   const log = await store.addBroadcast({
     message: params.message,

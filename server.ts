@@ -959,6 +959,7 @@ app.post('/api/admin/broadcast', requireAdmin, handleBroadcastImageUpload, async
     miniAppUrl: getBotConfigStatus().miniAppUrl,
     imagePath,
     imageUrl,
+    runInBackground: true,
   });
 
   res.json({ success: true, log });

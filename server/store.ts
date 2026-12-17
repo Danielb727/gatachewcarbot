@@ -1144,6 +1144,49 @@ class StoreManager {
     return log;
   }
 
+  async updateBroadcast(
+    id: string,
+    patch: Partial<Pick<BroadcastLog, 'delivered' | 'failed' | 'blocked' | 'totalTargets'>>,
+  ): Promise<void> {
+    if (this.usingMongo) {
+      await MongoBroadcast.updateOne({ id }, { $set: patch });
+      return;
+    }
+    const existing = this.data.broadcasts.find((b) => b.id === id);
+    if (!existing) return;
+    Object.assign(existing, patch);
+    this.saveLocal(this.data);
+  }
+
+  async markUsersBlocked(telegramIds: string[]): Promise<void> {
+    const uniqueIds = Array.from(
+      new Set(telegramIds.map((id) => String(id).trim()).filter(Boolean)),
+    );
+    if (uniqueIds.length === 0) return;
+
+    if (this.usingMongo) {
+      await MongoUser.updateMany(
+        { telegramId: { $in: uniqueIds } },
+        { $set: { isBlocked: true } },
+      );
+      return;
+    }
+
+    const idSet = new Set(uniqueIds);
+    let changed = false;
+    const now = new Date().toISOString();
+    for (const u of this.data.users) {
+      if (idSet.has(u.telegramId) && !u.isBlocked) {
+        u.isBlocked = true;
+        u.updatedAt = now;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveLocal(this.data);
+    }
+  }
+
   async listPaymentAccounts(): Promise<PaymentAccount[]> {
     if (this.usingMongo) {
       const doc = await MongoAdminConfig.findOne({ key: 'payment_accounts_json' }).lean();
